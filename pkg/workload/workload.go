@@ -84,7 +84,6 @@ var Semantic = conversion.EqualitiesOrDie(resources.Equal)
 // Reference is the full reference to Workload formed as <namespace>/< kueue.WorkloadName >.
 type Reference string
 
-// EquivalenceHash represents a scheduling equivalence class key used to track
 // EquivalenceHash is a hash of a workload's scheduling-relevant shape.
 // Workloads with the same hash have identical scheduling properties
 // and will receive the same FlavorAssigner result given the same cluster state.
@@ -317,12 +316,12 @@ func NewInfo(log logr.Logger, w *kueue.Workload, opts ...InfoOption) *Info {
 // i.Obj and i.TotalRequests, using the provided contextual logger. Called
 // internally by Update.
 func (i *Info) updateDerivedFields(log logr.Logger, skipSchedulingHash bool) {
+	i.TopologySpreading = computeTopologySpreading(log, i.Obj)
 	if skipSchedulingHash {
 		i.SchedulingHash = ""
 	} else {
-		i.SchedulingHash = computeSchedulingHash(log, i.Obj, i.TotalRequests, i.EffectivePodSpecs)
+		i.SchedulingHash = computeSchedulingHash(log, i.Obj, i.TotalRequests, i.EffectivePodSpecs, i.TopologySpreading)
 	}
-	i.TopologySpreading = computeTopologySpreading(log, i.Obj)
 }
 
 // Update refreshes the object reference, rebuilds TotalRequests, and
@@ -419,8 +418,8 @@ func (i *Info) rebuildTotalRequests(options *InfoOptions) {
 // computeSchedulingHash returns a deterministic hash of the workload's
 // scheduling-relevant shape: effective workload priority, pod spec (via
 // SpecShape), effective count, total and per-Pod requests, minCount,
-// topologyRequest, and the raw topology-spreading annotation per PodSet.
-func computeSchedulingHash(log logr.Logger, wl *kueue.Workload, totalRequests []PodSetResources, specs []corev1.PodSpec) EquivalenceHash {
+// topologyRequest, and the topology-spreading rules and their effective scope.
+func computeSchedulingHash(log logr.Logger, wl *kueue.Workload, totalRequests []PodSetResources, specs []corev1.PodSpec, spreading map[tas.PodSetGroupKey]*tas.SpreadingSpec) EquivalenceHash {
 	if !features.Enabled(features.SchedulingEquivalenceHashing) {
 		return SchedulingHashUnknown
 	}
@@ -447,7 +446,14 @@ func computeSchedulingHash(log logr.Logger, wl *kueue.Workload, totalRequests []
 			"topologyRequest":   ps.TopologyRequest,
 			"topologySpreading": ps.Template.Annotations[kueue.PodSetTopologySpreadingAnnotation],
 		}
-		// The name identifies a PodSet but does not affect how it is assigned.
+		if len(spreading) > 0 {
+			group := tas.GroupKeyForPodSet(&ps)
+			if spec := spreading[group]; spec != nil {
+				podSetShape["topologySpreadingGroup"] = group
+				podSetShape["topologySpreadingSelector"] = spec.Selector().String()
+			}
+		}
+		// Outside topology spreading, the name does not affect how a PodSet is assigned.
 		// Two readers depend on this shape: the queue's equivalence classes, and
 		// FlavorScanState reuse through MatchesSchedulingShape.
 		if !features.Enabled(features.SchedulingEquivalenceHashingIgnorePodSetName) {
@@ -458,6 +464,9 @@ func computeSchedulingHash(log logr.Logger, wl *kueue.Workload, totalRequests []
 	shape := map[string]any{
 		"podSets":  podSetShapes,
 		"priority": effectivePriority,
+	}
+	if len(spreading) > 0 {
+		shape["topologySpreadingNamespace"] = wl.Namespace
 	}
 	if features.Enabled(features.ConcurrentAdmission) {
 		if val, ok := wl.GetAnnotations()[controllerconstants.WorkloadAllowedResourceFlavorAnnotation]; ok {
@@ -1161,7 +1170,7 @@ func SetDeactivationTarget(w *kueue.Workload, reason string, message string) boo
 		Type:               kueue.WorkloadDeactivationTarget,
 		Status:             metav1.ConditionTrue,
 		Reason:             reason,
-		Message:            message,
+		Message:            api.TruncateConditionMessage(message),
 		ObservedGeneration: w.Generation,
 	}
 	return apimeta.SetStatusCondition(&w.Status.Conditions, condition)
