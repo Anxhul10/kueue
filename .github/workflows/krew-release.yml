@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 jobs:
   krew-release:
-    if: ${{ github.repository == 'kubernetes-sigs/kueue' && !github.event.release.prerelease }}
+    # if: ${{ github.repository == 'kubernetes-sigs/kueue' && !github.event.release.prerelease }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
