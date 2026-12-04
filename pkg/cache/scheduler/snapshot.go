@@ -640,7 +640,7 @@ func (c *Cache) snapshotClusterQueue(
 		for key, wl := range cc.Workloads {
 			usage, err := wl.CalcLocalQueueFSUsage(ctx, c.client, resourceWeights, afsUsageLedger)
 			if err != nil {
-				return nil, fmt.Errorf("failed to calculate LocalQueue FS usage for LocalQueue %v", client.ObjectKey{Namespace: wl.Obj.Namespace, Name: string(wl.Obj.Spec.QueueName)})
+				return nil, fmt.Errorf("failed to calculate LocalQueue FS usage for LocalQueue %v: %w", client.ObjectKey{Namespace: wl.Obj.Namespace, Name: string(wl.Obj.Spec.QueueName)}, err)
 			}
 			// The Infos in cc.Workloads are shared with the live cache,
 			// which must not be modified while holding only the read
