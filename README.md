@@ -1,7 +1,6 @@
 <h1 align="center">
   <img src="site/static/images/logo.svg" alt="Kueue logo" width="40" height="40"> Kueue
 </h1>
-
 <p align="center">
   <strong><a href="#get-started">Get&nbsp;started</a></strong> ·
   <a href="https://kueue.sigs.k8s.io/docs/">Docs</a> ·
